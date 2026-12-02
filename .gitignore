@@ -1,0 +1,34 @@
+# PSPSDK & C build artifacts
+*.o
+*.d
+*.a
+*.elf
+*.prx
+*.pbp
+*.PBP
+*.sfo
+*.SFO
+*.map
+*.lst
+*.sym
+
+# Generated export C files from psp-build-exports
+exports.c
+
+# Firmware dumps & extracted binaries (if stored locally)
+ofw/
+*.bin
+
+# Python cache (for verification scripts)
+__pycache__/
+*.py[cod]
+
+# Editor & OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
