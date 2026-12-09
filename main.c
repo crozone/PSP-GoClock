@@ -366,6 +366,10 @@ int hook_bsman_slide(void)
 
     static SlideState slide_state = SLIDE_OPEN;
 
+    /* hook_bsman_slide is being called from slide_plugin in user mode.
+     * sceCtrlPeekBufferPositive is being handed a kernel stack pointer (&pad)
+     * so we need to set k1 to kernel mode before calling it.
+     */
     int k1 = pspSdkSetK1(0);
 
     SceCtrlData pad;
@@ -406,19 +410,17 @@ int hook_bsman_slide(void)
         }
     }
 
+    pspSdkSetK1(k1);
+
     /* Both the closed and opening state report as "slide closed" and vice versa,
      * so the slide only changes state as the activation button is released.
      */
-    int result = (slide_state == SLIDE_CLOSED || slide_state == SLIDE_OPENING) ? 0 : -1;
-    pspSdkSetK1(k1);
-    return result;
+    return (slide_state == SLIDE_CLOSED || slide_state == SLIDE_OPENING) ? 0 : -1;
 }
 
 /* Hook for sceVshBridgeGetParam to override parameter 0x8000000D -> 0 */
 int hook_vshbridge_getparam(u32 value)
 {
-    int k1 = pspSdkSetK1(0);
-
     /* Current best guess at what 0x8000000D does is to check if the Go is docked (active TV output?)
      * It's a PSP Go only parameter and returns SCE_KERNEL_ERROR_ILLEGAL_ATTR (0x800200D3) on non-Go.
      *
@@ -429,18 +431,15 @@ int hook_vshbridge_getparam(u32 value)
      */
     if (value == 0x8000000D)
     {
-        pspSdkSetK1(k1);
         return 0;
     }
 
-    int result = 0;
     if (g_orig_vshbridge_639C3CB3)
     {
-        result = g_orig_vshbridge_639C3CB3(value);
+        return g_orig_vshbridge_639C3CB3(value);
     }
 
-    pspSdkSetK1(k1);
-    return result;
+    return 0;
 }
 
 static void patch_vsh_module(SceModule *mod)
