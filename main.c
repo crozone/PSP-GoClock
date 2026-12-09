@@ -29,6 +29,11 @@
 #include <stdbool.h>
 #include <stdlib.h>
 
+// Set by Makefile
+#ifndef VERSION
+#define VERSION "dev"
+#endif
+
 #ifdef DEBUG
 #define DEBUG_PRINT(...) Kprintf(__VA_ARGS__)
 #else
@@ -611,6 +616,8 @@ int module_start(SceSize args, void *argp)
     (void)args;
     (void)argp;
 
+    DEBUG_PRINT("[GoClock] Starting GoClock " VERSION "\n");
+
     load_config();
 
     g_prev_handler = sctrlHENSetStartModuleHandler(on_module_start);
@@ -638,6 +645,8 @@ int module_stop(SceSize args, void *argp)
         unhook_import_stub(g_bsman_stub_addr, g_bsman_original_insr);
         unhook_import_stub(g_vshbridge_stub_addr, g_vshbridge_original_insr);
     }
+
+    DEBUG_PRINT("[GoClock] Stopped.\n");
 
     return 0;
 }
