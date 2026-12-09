@@ -14,8 +14,8 @@
  * This plugin is loaded by CFW before vsh_module starts, so it can catch vsh_module
  * loading and patch its strings in-memory to make it load slide_plugin from the memory stick.
  *
- *  Then, we catch slide_plugin loading, and patch it in-memory to apply various fixes
- *  and tweaks to make it work well on non-Go.
+ * Then, we catch slide_plugin loading, and patch it in-memory to apply various fixes
+ * and tweaks to make it work well on non-Go.
  *
  * Ryan Crosby 2026
  */
@@ -92,8 +92,8 @@ static void unhook_import_stub(u32 stub, const u32 original_insr[2]);
 
 int hook_bsman_slide(void);
 int hook_vshbridge_getparam(u32 value);
-static void patch_vsh_module(SceModule *mod);
-static void patch_slide_plugin(SceModule *mod);
+static bool patch_vsh_module(SceModule *mod);
+static bool patch_slide_plugin(SceModule *mod);
 static int on_module_start(SceModule *mod);
 int module_start(SceSize args, void *argp);
 int module_stop(SceSize args, void *argp);
@@ -252,8 +252,8 @@ static void load_config(void)
         current_line = next_line;
     }
 
-    DEBUG_PRINT("[GoClock] Loaded %s: Button=0x%08lX, DigitalWidget=%d, Birthday=%02d/%02d\n",
-                config_path, g_activation_buttons, g_use_digital_widget, g_birthday_month, g_birthday_day);
+    DEBUG_PRINT("[GoClock] Loaded %s: Button=0x%08lX, DigitalWidget=%d, Birthday=XXXX-%02d-%02d\n",
+        config_path, g_activation_buttons, g_use_digital_widget, g_birthday_month, g_birthday_day);
 }
 
 /* Loops through the module import stub table to find the given import module */
@@ -442,64 +442,95 @@ int hook_vshbridge_getparam(u32 value)
     return 0;
 }
 
-static void patch_vsh_module(SceModule *mod)
+static bool patch_vsh_module(SceModule *mod)
 {
-    if (!mod || g_vsh_patched)
+    if (!mod)
     {
-        return;
+        return false;
     }
+
+    /* New paths must be less than or equal to the length of old paths */
+    static const char old_prx_path[] = "flash0:/vsh/module/slide_plugin.prx";
+    static const char new_prx_path[] = "ms0:/seplugins/slide_plugin.prx";
+    static const char old_rco_path[] = "flash0:/vsh/resource/slide_plugin.rco";
+    static const char new_rco_path[] = "ms0:/seplugins/slide_plugin.rco";
 
     u32 vsh_text_addr = mod->text_addr;
-    DEBUG_PRINT("[GoClock] Patching vsh_module (text_addr=0x%08lX)\n", vsh_text_addr);
+    char *prx_path_dst = (char *)(vsh_text_addr + 0x4367CU);
+    char *rco_path_dst = (char *)(vsh_text_addr + 0x43008U);
 
-    /* New path strings must be less than or equal to length of old strings */
-    const char *old_prx_path = "flash0:/vsh/module/slide_plugin.prx";
-    const char *new_prx_path = "ms0:/seplugins/slide_plugin.prx";
-    const char *old_rco_path = "flash0:/vsh/resource/slide_plugin.rco";
-    const char *new_rco_path = "ms0:/seplugins/slide_plugin.rco";
+    DEBUG_PRINT("[GoClock] Patching vsh_module (text_addr=0x%08lX, text_size=0x%lX, data_size=0x%lX, ver=%u.%u)\n",
+        vsh_text_addr, mod->text_size, mod->data_size, mod->version[1], mod->version[0]);
 
-    u32 start = mod->text_addr;
-    u32 end = mod->text_addr + mod->text_size + mod->data_size;
-    int patched_paths = 0;
-
-    for (u32 addr = start; addr + 40 < end; addr += 4)
+    /* Sanity check target instructions and strings in vsh_module to make sure it's a compatible version.
+       Instructions holding memory addressses in immediates dynamically change with PRX relocation, so need to be masked.
+       */
+    if (mod->text_size != 0x556C0U || mod->data_size != 0x14E4U
+        || (_lw(vsh_text_addr + 0x6F84) & 0xFFFF0000U) != 0x3C020000U       /* lui $v0, ... */
+        || (_lw(vsh_text_addr + 0x6F88) & 0xFFFF0000U) != 0x8C440000U       /* lw $a0, ...($v0) */
+        || memcmp(prx_path_dst, old_prx_path, sizeof(old_prx_path)) != 0
+        || memcmp(rco_path_dst, old_rco_path, sizeof(old_rco_path)) != 0)
     {
-        if (memcmp((void *)addr, old_prx_path, strlen(old_prx_path) + 1) == 0)
-        {
-            strcpy((char *)addr, new_prx_path);
-            patched_paths++;
-        }
-        else if (memcmp((void *)addr, old_rco_path, strlen(old_rco_path) + 1) == 0)
-        {
-            strcpy((char *)addr, new_rco_path);
-            patched_paths++;
-        }
+        DEBUG_PRINT("[GoClock] vsh_module failed sanity check, it's either a different version or already patched.\n");
+        DEBUG_PRINT("[GoClock] Aborting vsh_module patch.\n");
+        return false;
     }
 
-    /* +0x6F84 & 0x6F88: Patch vsh_642A477E (vshIsGoModel) at +0x6F84 to return 1 so vshmain loads slide_plugin */
+    /* +0x4367C: Redirect .prx to Memory Stick */
+    memset(prx_path_dst, 0, sizeof(old_prx_path));
+    memcpy(prx_path_dst, new_prx_path, sizeof(new_prx_path));
+
+    /* +0x43008: Redirect .rco to Memory Stick */
+    memset(rco_path_dst, 0, sizeof(old_rco_path));
+    memcpy(rco_path_dst, new_rco_path, sizeof(new_rco_path));
+
+    /* +0x6F84 & 0x6F88: Patch vsh_642A477E (vshIsGoModel) to return 1 so vshmain loads slide_plugin */
     _sw(0x03E00008U, vsh_text_addr + 0x6F84); /* jr $ra */
     _sw(0x24020001U, vsh_text_addr + 0x6F88); /* li $v0, 1 */
 
     sceKernelDcacheWritebackInvalidateAll();
     sceKernelIcacheInvalidateAll();
-    g_vsh_patched = true;
-    DEBUG_PRINT("[GoClock] vsh_module patched (%d paths redirected)\n", patched_paths);
+    DEBUG_PRINT("[GoClock] vsh_module patched successfully.\n");
+    return true;
 }
 
-static void patch_slide_plugin(SceModule *mod)
+static bool patch_slide_plugin(SceModule *mod)
 {
-    if (!mod || g_slide_patched)
+    if (!mod)
     {
-        return;
+        return false;
     }
 
     u32 slide_text_addr = mod->text_addr;
-    DEBUG_PRINT("[GoClock] Patching slide_plugin_module (text_addr=0x%08lX)\n", slide_text_addr);
+    DEBUG_PRINT("[GoClock] Patching slide_plugin_module (text_addr=0x%08lX, text_size=0x%lX, data_size=0x%lX, ver=%u.%u)\n",
+        slide_text_addr, mod->text_size, mod->data_size, mod->version[1], mod->version[0]);
+
+    /* Sanity check all target instructions in slide_plugin to make sure it's a compatible version
+     * Instructions holding memory addressses in immediates dynamically change with PRX relocation, so need to be masked.
+    */
+    if (mod->text_size != 0x1B8730U || mod->data_size != 0x50U
+        || _lw(slide_text_addr + 0x9A48) != 0x27BDFED0U                     /* addiu $sp, $sp, -304 */
+        || _lw(slide_text_addr + 0x9A4C) != 0xAFB00120U                     /* sw $s0, 288($sp) */
+        || (_lw(slide_text_addr + 0xC44C) & 0xFFFF0000U) != 0x3C030000U     /* lui $v1, ... */
+        || _lw(slide_text_addr + 0xC450) != 0x03E00008U                     /* jr $ra */
+        || (_lw(slide_text_addr + 0xC458) & 0xFFFF0000U) != 0x3C030000U     /* lui $v1, ... */
+        || _lw(slide_text_addr + 0xC45C) != 0x03E00008U                     /* jr $ra */
+        || (_lw(slide_text_addr + 0xC4C8) & 0xFFFF0000U) != 0x3C030000U     /* lui $v1, ... */
+        || (_lw(slide_text_addr + 0xC4CC) & 0xFFFF0000U) != 0x3C040000U     /* lui $a0, ... */
+        || _lw(slide_text_addr + 0x16398) != 0x00002821U                    /* move $a1, $zr */
+        || _lw(slide_text_addr + 0x25A60) != 0x27BDFF80U                    /* addiu $sp, $sp, -128 */
+        || _lw(slide_text_addr + 0x25A64) != 0xAFBF006CU                    /* sw $ra, 108($sp) */
+        || *(volatile u8 *)(slide_text_addr + 0x1B876A) > 1U)               /* u8 slide closed action (0 or 1) */
+    {
+        DEBUG_PRINT("[GoClock] slide_plugin_module failed sanity check, it's either a different version or already patched.\n");
+        DEBUG_PRINT("[GoClock] Aborting slide_plugin_module patch.\n");
+        return false;
+    }
 
     /* Hook PSP Go (05g) VSH imports via kernel syscalls:
-     *   - sceBSMan_23E3A9B6: Unresolved weak Bluetooth slider import on 02g - 09g (returns 0x8002013A).
+     *   sceBSMan_23E3A9B6: Unresolved weak Bluetooth slider import on 02g - 09g (returns 0x8002013A).
      *     Our hook returns 0 while emulating slider closed and -1 when slider open.
-     *   - sceVshBridge_639C3CB3 (vshImposeGetParam): Queries 05g-only slider/impose
+     *   sceVshBridge_639C3CB3 (vshImposeGetParam): Queries 05g-only slider/impose
      *     status ID 0x8000000D during transitions. Hook returns 0 for ID 0x8000000D.
      */
     g_orig_vshbridge_639C3CB3 = (void *)sctrlHENFindFunction("sceVshBridge_Driver", "sceVshBridge", 0x639C3CB3);
@@ -507,7 +538,7 @@ static void patch_slide_plugin(SceModule *mod)
     int r2 = hook_import_bynid_syscall(mod, "sceVshBridge", 0x639C3CB3, hook_vshbridge_getparam, &g_vshbridge_stub_addr, g_vshbridge_original_insr);
 
     DEBUG_PRINT("[GoClock] Syscall hooks: sceBSMan=%d, sceVshBridge=%d (orig=0x%08lX)\n",
-                r1, r2, (u32)g_orig_vshbridge_639C3CB3);
+        r1, r2, (u32)g_orig_vshbridge_639C3CB3);
     (void)r1;
     (void)r2;
 
@@ -574,16 +605,16 @@ static void patch_slide_plugin(SceModule *mod)
      */
     if (g_use_digital_widget)
     {
-        _sw(0x24050002U, slide_text_addr + 0x16398); /* li $a1, 2 (Digital Clock) */
+        _sw(0x24050002U, slide_text_addr + 0x16398); /* li $a1, 2 (experimental widget 2) */
         _sw(0x03E00008U, slide_text_addr + 0x25A60); /* jr $ra */
         _sw(0x00000000U, slide_text_addr + 0x25A64); /* nop */
-        DEBUG_PRINT("[GoClock] Enabled experimental Digital Clock widget\n");
+        DEBUG_PRINT("[GoClock] Enabled experimental widget 2\n");
     }
 
     sceKernelDcacheWritebackInvalidateAll();
     sceKernelIcacheInvalidateAll();
-    g_slide_patched = true;
-    DEBUG_PRINT("[GoClock] slide_plugin_module patched successfully\n");
+    DEBUG_PRINT("[GoClock] slide_plugin_module patched successfully.\n");
+    return true;
 }
 
 /* This StartModuleHandler is used to catch the vsh_module loading
@@ -594,13 +625,13 @@ static void patch_slide_plugin(SceModule *mod)
  */
 static int on_module_start(SceModule *mod)
 {
-    if (strcmp(mod->modname, "vsh_module") == 0)
+    if (!g_vsh_patched && strcmp(mod->modname, "vsh_module") == 0)
     {
-        patch_vsh_module(mod);
+        g_vsh_patched = patch_vsh_module(mod);
     }
-    else if (strcmp(mod->modname, "slide_plugin_module") == 0)
+    else if (!g_slide_patched && strcmp(mod->modname, "slide_plugin_module") == 0)
     {
-        patch_slide_plugin(mod);
+        g_slide_patched = patch_slide_plugin(mod);
     }
 
     if (g_prev_handler)
