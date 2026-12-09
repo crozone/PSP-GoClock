@@ -1,6 +1,6 @@
 # PSP-GoClock
-Plugin (.prx) for Playstation Portable running Custom Firmware (PSP CFW).
-Enables the PSP Go (`05g`) clock/calendar (`slide_plugin`) on PSP-2000 and PSP-3000 models.
+Plugin (.prx) for Playstation Portable running CFW on OFW 6.60/6.61.
+Enables the PSP Go (`05g`) clock/calendar (`slide_plugin`) on 64MB PSP models (PSP-2000/PSP-3000/PSP-E1000).
 
 Tested with ARK-5 CFW on PSP-3000 FW 6.61.
 
@@ -9,30 +9,33 @@ Tested with ARK-5 CFW on PSP-3000 FW 6.61.
 The PSP Go (`05g`) includes a built-in clock and calendar overlay that appears when the screen is slid closed in the VSH (XMB menu).
 This is enabled by an additional module that is specific to the PSP Go firmware called `slide_plugin.prx`.
 
-`slide_plugin.prx` is loaded by `vshmain.prx`. Sony shipped an identical `vshmain.prx` with the loader logic for `slide_plugin` across all 6.60/6.61 firmware builds on every model. However, non-Go hardware lacks the hall-effect slider sensor, Bluetooth stack (`bsman.prx`), `05g` display capability flags, and `05g` system registry entries that are required to load and trigger the plugin correctly.
+`slide_plugin.prx` is loaded by `vshmain.prx`. Sony shipped an identical `vshmain.prx` with the loader logic for `slide_plugin` across all 6.60/6.61 firmware builds on every model. However, non-Go hardware lacks the hall-effect slider sensor (provided by the Bluetooth stack `bsman.prx`), `05g` display capability flags, and `05g` system registry entries that are required to load and trigger the plugin correctly.
 
 This plugin bridges and patches those hardware and registry checks so that `slide_plugin` can be toggled with a button instead of the Go slider. Patches are done in-memory so that the clock/calendar displays correctly without crashing or side-effects.
 
-The PSP-1000 (`01g`) only has 32MB RAM, compared to the 2000/3000/Go's 64MB. `slide_plugin` itself requires the additional memory, making this patch incompatible with the PSP-1000.
+The PSP-1000 (`01g`) only has 32MB RAM, compared to the 2000/3000/E1000/Go's 64MB. `slide_plugin` itself requires the additional memory, making this patch incompatible with the PSP-1000.
 
 ## Installation
 
 * You will need custom firmware installed on your PSP. See the [ARK-5 project](https://github.com/PSP-Arkfive/ARK-5) for details on how to install it.
 * Any time `ms0:/` is referenced in these instructions, it means the root of your PSP's Memory Stick.
 * Get a copy of `slide_plugin.prx` and `slide_plugin.rco`
-  * OPTION A: Download the official PSP Go 6.61 Firmware Update package (from Sony's servers [here](http://du01.psp.update.playstation.org/update/psp/image/us/2014_1212_6be8878f475ac5b1a499b95ab2f7d301/EBOOT.PBP))
+  * OPTION A: Download the official PSP Go 6.60 or 6.61 Firmware Update package. Choose the version that aligns with your PSP's currently installed firmware.
+    * 6.61 Go is available on Sony's servers [here](http://du01.psp.update.playstation.org/update/psp/image/us/2014_1212_6be8878f475ac5b1a499b95ab2f7d301/EBOOT.PBP).
+    * 6.61 Go is available on Archive.org [here](https://archive.org/download/psp_ofw_firmwares/PSP%20Go/661go.PBP).
+    * 6.60 Go is available on Archive.org [here](https://archive.org/download/psp_ofw_firmwares/PSP%20Go/660go.PBP).
   * Decrypt and extract the PBP using [pspdecrypt](https://github.com/John-K/pspdecrypt):
   ```bash
   pspdecrypt EBOOT.PBP
   ```
   * The files are located at `./EBOOT/F0/vsh/module/slide_plugin.prx` and `./EBOOT/F0/vsh/module/slide_plugin.rco`
-  * OPTION B: Take a real PSP Go running 6.61, mount flash0 over USB, and find the files at `flash0:/vsh/module/slide_plugin.prx` and `flash0:/vsh/module/slide_plugin.rco`
+  * OPTION B: Take a real PSP Go running 6.60 or 6.61, mount flash0 over USB, and find the files at `flash0:/vsh/module/slide_plugin.prx` and `flash0:/vsh/module/slide_plugin.rco`. Again, the Go's firmware version must match the PSP's firmare version.
 
-* Copy `goclock.prx`, `slide_plugin.prx`, and `slide_plugin.rco` into `ms0:/SEPLUGINS/`
-* *(Optional)* Create `ms0:/SEPLUGINS/goclock.ini` to customize the plugin behaviour (activation button, birthday, etc). See the example [goclock.ini](./goclock.ini) for reference.
-* Edit `ms0:/SEPLUGINS/PLUGINS.TXT` and add the line:
+* Copy `goclock.prx`, `slide_plugin.prx`, and `slide_plugin.rco` into `ms0:/seplugins/`
+* *(Optional)* Create `ms0:/seplugins/goclock.ini` to customize the plugin behaviour (activation button, birthday, etc). See [Configuration](#Configuration) for reference.
+* Edit `ms0:/seplugins/plugins.txt` and add the line:
 ```
-vsh, ms0:/SEPLUGINS/goclock.prx, on
+vsh, ms0:/seplugins/goclock.prx, on
 ```
 * See [ARK-5 Plugins](https://github.com/PSP-Arkfive/ARK-5/wiki/Plugin-Management) for more details.
 * Restart the PSP (or restart VSH).
@@ -40,7 +43,7 @@ vsh, ms0:/SEPLUGINS/goclock.prx, on
 
 ## Configuration
 
-`GoClock` optionally reads `ms0:/SEPLUGINS/goclock.ini` at startup.
+`GoClock` optionally reads `ms0:/seplugins/goclock.ini` at startup.
 All keys and button names are case-sensitive.
 
 ```ini
@@ -66,7 +69,7 @@ BirthdayDay = 0
 `GoClock` works by loading before `vshmain.prx` and hooking module start with `sctrlHENSetStartModuleHandler()`.
 
 It uses the module start handler to detect when `vshmain.prx` is about to start, and patches it in-memory first.
-`vshmain.prx` is patched so that `vshIsGoModel()` reports `05g` (PSP Go) hardware, and then patches the plugin file path strings so that it loads the `slide_plugin` from `ms0:/SEPLUGINS/`.
+`vshmain.prx` is patched so that `vshIsGoModel()` reports `05g` (PSP Go) hardware, and then patches the plugin file path strings so that it loads the `slide_plugin` from `ms0:/seplugins/`.
 This causes `vshmain.prx` to organically load `slide_plugin` at boot as if it were on a real PSP Go.
 
 When `slide_plugin` is being started by `vshmain.prx`, we also catch that in the module start hook.
@@ -132,12 +135,15 @@ Follow the PSPDEV toolchain [installation steps](https://pspdev.github.io/instal
 make
 ```
 
-### For debug (with `Kprintf` debug output over PSPLink)
+### For debug
 
 ```bash
 make debug
 ```
 
+* Debug builds enable `Kprintf` based log output.
+
+* Use [libkprintf](https://github.com/Linblow/libkprintf) to enable `Kprintf` logging output in PSPLink.
 
 ## Disclaimer
 
