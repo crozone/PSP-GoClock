@@ -1,7 +1,7 @@
 /* PSP-GoClock
  *
- * Enable the PSP Go (05g) clock and calendar feature that usually appears
- * when the Go's slide is closed.
+ * Enable the PSP Go (05g) clock and calendar feature on non-Go models,
+ * that appears when the Go's slide is closed.
  *
  * This requires the PSP Go slide plugin to be copied from the Go's 6.61
  * specific firmware (661go) onto the Memory Stick:
@@ -11,11 +11,10 @@
  * The configuration file should be placed at ms0:/seplugins/goclock.ini.
  *
  * Operation:
- * This plugin is loaded by CFW before vsh_module starts, so it can catch vsh_module
- * loading and patch its strings in-memory to make it load slide_plugin from the memory stick.
- *
- * Then, we catch slide_plugin loading, and patch it in-memory to apply various fixes
- * and tweaks to make it work well on non-Go.
+ *   This plugin is loaded by CFW before vsh_module starts, so it can catch vsh_module
+ *   loading and patch its strings in-memory to make it load slide_plugin from the memory stick.
+ *   Then, we catch slide_plugin loading, and patch it in-memory to apply various fixes
+ *   and tweaks to make it work well on non-Go.
  *
  * Ryan Crosby 2026
  */
@@ -528,10 +527,14 @@ static bool patch_slide_plugin(SceModule *mod)
     }
 
     /* Hook PSP Go (05g) VSH imports via kernel syscalls:
-     *   sceBSMan_23E3A9B6: Unresolved weak Bluetooth slider import on 02g - 09g (returns 0x8002013A).
+     *
+     *   sceBSMan_23E3A9B6:
+     *     Unresolved weak Bluetooth slider import on non-Go (returns 0x8002013A).
      *     Our hook returns 0 while emulating slider closed and -1 when slider open.
-     *   sceVshBridge_639C3CB3 (vshImposeGetParam): Queries 05g-only slider/impose
-     *     status ID 0x8000000D during transitions. Hook returns 0 for ID 0x8000000D.
+     *
+     *   sceVshBridge_639C3CB3 (vshImposeGetParam):
+     *     Queries 05g-only slider/impose status ID 0x8000000D during transitions.
+     *     Hook returns 0 for ID 0x8000000D.
      */
     g_orig_vshbridge_639C3CB3 = (void *)sctrlHENFindFunction("sceVshBridge_Driver", "sceVshBridge", 0x639C3CB3);
     int r1 = hook_import_bynid_syscall(mod, "sceBSMan", 0x23E3A9B6, hook_bsman_slide, &g_bsman_stub_addr, g_bsman_original_insr);
@@ -544,7 +547,7 @@ static bool patch_slide_plugin(SceModule *mod)
 
     /* +0x1B876A: Force the "slide closed" action to 0 to prevent it from taking the sleep path
      *   0 = Show Clock/Calendar
-     *   1 = Sleep Mode (only works on Go 05g, non-operable on 02g-09g)
+     *   1 = Sleep Mode (only works on Go 05g, non-operable on non-Go)
      */
     *(volatile u8 *)(slide_text_addr + 0x1B876A) = 0;
 
@@ -566,7 +569,7 @@ static bool patch_slide_plugin(SceModule *mod)
     _sw(0x24020001U, slide_text_addr + 0xC4CC); /* li $v0, 1 */
 
     /* +0xC44C..+0xC450 & +0xC458..+0xC45C: Birthday override
-     *   Replaces reads to the registry since 02-09g don't have these:
+     *   Replaces reads to the registry since non-Go don't have these:
      *     /CONFIG/SYSTEM/owner_dob
      *     /CONFIG/SYSTEM/owner_mob
      * This is done by replacing sub_0000C44C() (owner_mob getter) and sub_0000C458() (owner_dob getter)
@@ -599,6 +602,7 @@ static bool patch_slide_plugin(SceModule *mod)
      *
      * This replaces the L+R widget ID (which was Calendar widget ID 0) that is
      * passed to sub_0001619C(), with Widget 2 (Sony's unfinished Digital Clock prototype).
+     *
      * It also stubs out widget 2's timer particle emitter at +0x25A60 (jr $ra; nop)
      * to prevent it from overrunning the particle emitter buffer and corrupting the heap.
      * (Maybe the way we patch this is causing it to break, or maybe it's a legit bug in Sony's unfinished code)
