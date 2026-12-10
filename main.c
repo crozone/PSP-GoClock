@@ -660,17 +660,9 @@ int module_stop(SceSize args, void *argp)
     (void)args;
     (void)argp;
 
-    STMOD_HANDLER current_handler = sctrlHENSetStartModuleHandler(g_prev_handler);
-    if (current_handler != on_module_start)
-    {
-        /* Another plugin swapped the handler out after we registered,
-         * all we can really do here is leave their handler in place.
-         * In practice, this should never really happen since VSH plugins usually remain loaded.
-         */
-        sctrlHENSetStartModuleHandler(current_handler);
-    }
+    sctrlHENSetStartModuleHandler(g_prev_handler);
 
-    if (sceKernelFindModuleByName("slide_plugin_module") != NULL)
+    if (g_slide_patched)
     {
         unhook_import_stub(g_bsman_stub_addr, g_bsman_original_insr);
         unhook_import_stub(g_vshbridge_stub_addr, g_vshbridge_original_insr);
