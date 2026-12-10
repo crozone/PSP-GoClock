@@ -411,10 +411,10 @@ int hook_bsman_slide(void)
 
     pspSdkSetK1(k1);
 
-    /* Both the closed and opening state report as "slide closed" and vice versa,
-     * so the slide only changes state as the activation button is released.
+    /* Both the closed and closing state report as "slide closed" and vice versa,
+     * so the slide changes state as soon as the activation button is pressed.
      */
-    return (slide_state == SLIDE_CLOSED || slide_state == SLIDE_OPENING) ? 0 : -1;
+    return (slide_state == SLIDE_CLOSED || slide_state == SLIDE_CLOSING) ? 0 : -1;
 }
 
 /* Hook for sceVshBridgeGetParam to override parameter 0x8000000D -> 0 */
